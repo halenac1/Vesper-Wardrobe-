@@ -76,8 +76,18 @@ interface StoredUserRecord {
 
 const DATA_DIR = path.resolve(__dirname, ".data");
 const USERS_FILE = path.resolve(DATA_DIR, "users.json");
-if (!USERS_FILE.startsWith(DATA_DIR + path.sep)) {
-  throw new Error("Invalid user store path configuration.");
+const ANALYTICS_FILE = path.resolve(DATA_DIR, "analytics.json");
+if (
+  !USERS_FILE.startsWith(DATA_DIR + path.sep) ||
+  !ANALYTICS_FILE.startsWith(DATA_DIR + path.sep)
+) {
+  throw new Error("Invalid data store path configuration.");
+}
+
+const CREATOR_OWNER_EMAIL = "halena.caudill@icloud.com";
+
+function isCreatorOwner(user: StoredUserRecord): boolean {
+  return Boolean(user.email) && user.email.trim().toLowerCase() === CREATOR_OWNER_EMAIL;
 }
 
 const SESSION_SECRET =
@@ -100,6 +110,85 @@ function writeUsersStore(users: StoredUserRecord[]) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
   fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2), "utf-8");
+}
+
+interface DailyAnalyticsBucket {
+  views: number;
+  visitorIds: string[];
+  signups: number;
+  posts: number;
+}
+
+interface StoredAnalytics {
+  totalViews: number;
+  visitorIds: string[];
+  posterUserIds: Record<string, number>;
+  posterGuestIds: Record<string, number>;
+  totalPosts: number;
+  daily: Record<string, DailyAnalyticsBucket>;
+  recentPosts: Array<{
+    id: string;
+    title: string;
+    occasion: string;
+    authorHandle: string;
+    createdAt: string;
+  }>;
+}
+
+function getTodayDateKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function readAnalyticsStore(): StoredAnalytics {
+  const empty: StoredAnalytics = {
+    totalViews: 0,
+    visitorIds: [],
+    posterUserIds: {},
+    posterGuestIds: {},
+    totalPosts: 0,
+    daily: {},
+    recentPosts: [],
+  };
+  try {
+    if (!fs.existsSync(ANALYTICS_FILE)) return empty;
+    const raw = fs.readFileSync(ANALYTICS_FILE, "utf-8");
+    const parsed = JSON.parse(raw) as Partial<StoredAnalytics>;
+    return {
+      totalViews: typeof parsed.totalViews === "number" ? parsed.totalViews : 0,
+      visitorIds: Array.isArray(parsed.visitorIds) ? parsed.visitorIds : [],
+      posterUserIds:
+        parsed.posterUserIds && typeof parsed.posterUserIds === "object"
+          ? parsed.posterUserIds
+          : {},
+      posterGuestIds:
+        parsed.posterGuestIds && typeof parsed.posterGuestIds === "object"
+          ? parsed.posterGuestIds
+          : {},
+      totalPosts: typeof parsed.totalPosts === "number" ? parsed.totalPosts : 0,
+      daily:
+        parsed.daily && typeof parsed.daily === "object" ? parsed.daily : {},
+      recentPosts: Array.isArray(parsed.recentPosts) ? parsed.recentPosts : [],
+    };
+  } catch {
+    return empty;
+  }
+}
+
+function writeAnalyticsStore(store: StoredAnalytics) {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  fs.writeFileSync(ANALYTICS_FILE, JSON.stringify(store, null, 2), "utf-8");
+}
+
+function hashVisitorFingerprint(rawVisitorId: string | undefined, req: Request): string {
+  const cleanId = typeof rawVisitorId === "string" ? rawVisitorId.trim().slice(0, 80) : "";
+  const fallback = `${req.ip || "unknown"}|${req.headers["user-agent"] || "ua"}`;
+  return crypto
+    .createHash("sha256")
+    .update(cleanId || fallback)
+    .digest("hex")
+    .slice(0, 24);
 }
 
 function hashPassword(password: string, salt?: string): { salt: string; passwordHash: string } {
@@ -171,6 +260,7 @@ function toPublicUser(u: StoredUserRecord) {
     displayName: u.displayName,
     email: u.email,
     phone: u.phone,
+    isCreator: isCreatorOwner(u),
     createdAt: u.createdAt,
   };
 }
@@ -244,6 +334,19 @@ app.post("/api/auth/register", (req: Request, res: Response) => {
 
   users.push(newUser);
   writeUsersStore(users);
+
+  // Record signup in daily analytics
+  const analytics = readAnalyticsStore();
+  const today = getTodayDateKey();
+  const bucket = analytics.daily[today] || {
+    views: 0,
+    visitorIds: [],
+    signups: 0,
+    posts: 0,
+  };
+  bucket.signups += 1;
+  analytics.daily[today] = bucket;
+  writeAnalyticsStore(analytics);
 
   const token = signSessionToken(newUser.id);
   res.status(201).json({ token, user: toPublicUser(newUser) });
@@ -403,6 +506,177 @@ app.post("/api/auth/logout", (req: Request, res: Response) => {
     revokedTokens.add(auth.token);
   }
   res.json({ ok: true });
+});
+
+// --- Public Site Analytics Ingestion ---
+app.post("/api/analytics/visit", (req: Request, res: Response) => {
+  const body = (req.body || {}) as { visitorId?: string };
+  const visitorHash = hashVisitorFingerprint(body.visitorId, req);
+  const analytics = readAnalyticsStore();
+  const today = getTodayDateKey();
+
+  analytics.totalViews += 1;
+  if (!analytics.visitorIds.includes(visitorHash) && analytics.visitorIds.length < 50000) {
+    analytics.visitorIds.push(visitorHash);
+  }
+
+  const bucket = analytics.daily[today] || {
+    views: 0,
+    visitorIds: [],
+    signups: 0,
+    posts: 0,
+  };
+  bucket.views += 1;
+  if (!bucket.visitorIds.includes(visitorHash) && bucket.visitorIds.length < 25000) {
+    bucket.visitorIds.push(visitorHash);
+  }
+  analytics.daily[today] = bucket;
+  writeAnalyticsStore(analytics);
+
+  res.json({ ok: true });
+});
+
+app.post("/api/analytics/post-event", (req: Request, res: Response) => {
+  const body = (req.body || {}) as {
+    title?: string;
+    occasion?: string;
+    visitorId?: string;
+  };
+  const title = (typeof body.title === "string" ? body.title : "Untitled Look")
+    .trim()
+    .slice(0, 100);
+  const occasion = (typeof body.occasion === "string" ? body.occasion : "Everyday")
+    .trim()
+    .slice(0, 40);
+
+  const auth = getAuthenticatedUser(req);
+  const visitorHash = hashVisitorFingerprint(body.visitorId, req);
+  const analytics = readAnalyticsStore();
+  const today = getTodayDateKey();
+
+  analytics.totalPosts += 1;
+
+  let authorHandle = "@guest";
+  if (auth) {
+    analytics.posterUserIds[auth.user.id] =
+      (analytics.posterUserIds[auth.user.id] || 0) + 1;
+    authorHandle = `@${auth.user.username}`;
+  } else {
+    analytics.posterGuestIds[visitorHash] =
+      (analytics.posterGuestIds[visitorHash] || 0) + 1;
+  }
+
+  const bucket = analytics.daily[today] || {
+    views: 0,
+    visitorIds: [],
+    signups: 0,
+    posts: 0,
+  };
+  bucket.posts += 1;
+  analytics.daily[today] = bucket;
+
+  analytics.recentPosts = [
+    {
+      id: `evt_${crypto.randomUUID().slice(0, 8)}`,
+      title: title || "Untitled Look",
+      occasion: occasion || "Everyday",
+      authorHandle,
+      createdAt: new Date().toISOString(),
+    },
+    ...analytics.recentPosts,
+  ].slice(0, 25);
+
+  writeAnalyticsStore(analytics);
+  res.json({ ok: true });
+});
+
+// --- Creator Analytics (Restricted Strictly to Halena.caudill@icloud.com) ---
+app.get("/api/creator/analytics", (req: Request, res: Response) => {
+  const auth = getAuthenticatedUser(req);
+  if (!auth) {
+    res.status(401).json({ error: "Please sign in to view creator analytics." });
+    return;
+  }
+  if (!isCreatorOwner(auth.user)) {
+    res.status(403).json({
+      error: "Access restricted to the site owner account.",
+    });
+    return;
+  }
+
+  const users = readUsersStore();
+  const analytics = readAnalyticsStore();
+
+  const accounts = users
+    .map((u) => {
+      const postCount = analytics.posterUserIds[u.id] || 0;
+      return {
+        id: u.id,
+        username: u.username,
+        displayName: u.displayName,
+        hasEmail: Boolean(u.email),
+        hasPhone: Boolean(u.phone),
+        postCount,
+        hasPosted: postCount > 0,
+        createdAt: u.createdAt,
+      };
+    })
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+
+  const accountsWhoPostedCount = accounts.filter((a) => a.hasPosted).length;
+  const guestPostersCount = Object.values(analytics.posterGuestIds).filter(
+    (count) => count > 0
+  ).length;
+  const uniquePostersCount = accountsWhoPostedCount + guestPostersCount;
+  const uniqueVisitors = analytics.visitorIds.length;
+  const totalAccounts = accounts.length;
+
+  const dailyTrend: Array<{
+    date: string;
+    views: number;
+    uniqueVisitors: number;
+    signups: number;
+    posts: number;
+  }> = [];
+
+  for (let i = 13; i >= 0; i -= 1) {
+    const dt = new Date(Date.now() - i * 24 * 60 * 60 * 1000);
+    const dateKey = dt.toISOString().slice(0, 10);
+    const bucket = analytics.daily[dateKey];
+    const usersJoinedOnDay = users.filter((u) =>
+      u.createdAt.startsWith(dateKey)
+    ).length;
+
+    dailyTrend.push({
+      date: dateKey,
+      views: bucket?.views || 0,
+      uniqueVisitors: bucket?.visitorIds?.length || 0,
+      signups: Math.max(bucket?.signups || 0, usersJoinedOnDay),
+      posts: bucket?.posts || 0,
+    });
+  }
+
+  res.json({
+    summary: {
+      uniqueVisitors,
+      totalViews: analytics.totalViews,
+      totalAccounts,
+      accountsWhoPostedCount,
+      uniquePostersCount,
+      totalPosts: analytics.totalPosts,
+      signupRatePct:
+        uniqueVisitors > 0
+          ? Math.round((totalAccounts / uniqueVisitors) * 1000) / 10
+          : 0,
+      accountPostingRatePct:
+        totalAccounts > 0
+          ? Math.round((accountsWhoPostedCount / totalAccounts) * 1000) / 10
+          : 0,
+    },
+    dailyTrend,
+    accounts,
+    recentPosts: analytics.recentPosts,
+  });
 });
 
 app.get("/api/weather", async (req: Request, res: Response) => {

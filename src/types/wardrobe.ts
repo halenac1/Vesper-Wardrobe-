@@ -148,6 +148,50 @@ export interface UserAccount {
   displayName: string;
   email: string;
   phone: string;
+  isCreator?: boolean;
   createdAt: string;
+}
+
+export interface CreatorDailyMetric {
+  date: string;
+  views: number;
+  uniqueVisitors: number;
+  signups: number;
+  posts: number;
+}
+
+export interface CreatorMemberSummary {
+  id: string;
+  username: string;
+  displayName: string;
+  hasEmail: boolean;
+  hasPhone: boolean;
+  postCount: number;
+  hasPosted: boolean;
+  createdAt: string;
+}
+
+export interface CreatorRecentPostEvent {
+  id: string;
+  title: string;
+  occasion: string;
+  authorHandle: string;
+  createdAt: string;
+}
+
+export interface CreatorAnalyticsPayload {
+  summary: {
+    uniqueVisitors: number;
+    totalViews: number;
+    totalAccounts: number;
+    accountsWhoPostedCount: number;
+    uniquePostersCount: number;
+    totalPosts: number;
+    signupRatePct: number;
+    accountPostingRatePct: number;
+  };
+  dailyTrend: CreatorDailyMetric[];
+  accounts: CreatorMemberSummary[];
+  recentPosts: CreatorRecentPostEvent[];
 }
 

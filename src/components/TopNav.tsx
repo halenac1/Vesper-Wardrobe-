@@ -2,7 +2,7 @@ import React from "react";
 import { Shirt, ScanLine, CloudSun, UserCheck, LayoutGrid } from "lucide-react";
 import type { UserAccount } from "../types/wardrobe";
 
-export type AppTab = "wardrobe" | "scanner" | "weather" | "tryon" | "feed";
+export type AppTab = "wardrobe" | "scanner" | "weather" | "tryon" | "feed" | "creator";
 
 interface TopNavProps {
   activeTab: AppTab;

@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
-import { Sun, Moon, ScanLine } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Sun, Moon, ScanLine, BarChart3 } from "lucide-react";
 import { TopNav, type AppTab } from "./components/TopNav";
 import { WardrobeView } from "./components/WardrobeView";
 import { AiScannerView } from "./components/AiScannerView";
 import { WeatherOutfitView } from "./components/WeatherOutfitView";
 import { VirtualTryOnView } from "./components/VirtualTryOnView";
 import { LookbookFeedView } from "./components/LookbookFeedView";
+import { CreatorDashboardView } from "./components/CreatorDashboardView";
 import { AccountModal } from "./components/AccountModal";
 import {
   STARTER_FEED_POSTS,
@@ -23,6 +24,22 @@ const STORAGE_WARDROBE_KEY = "atelier_wardrobe_items_v1";
 const STORAGE_SAVED_LOOKS_KEY = "atelier_saved_looks_v1";
 const STORAGE_FEED_POSTS_KEY = "atelier_feed_posts_v1";
 const STORAGE_THEME_KEY = "vesper_theme";
+const STORAGE_VISITOR_KEY = "vesper_visitor_id";
+
+function getOrCreateVisitorId(): string {
+  try {
+    const existing = localStorage.getItem(STORAGE_VISITOR_KEY);
+    if (existing) return existing;
+    const created =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `v_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(STORAGE_VISITOR_KEY, created);
+    return created;
+  } catch {
+    return "ephemeral-visitor";
+  }
+}
 
 function loadInitialTheme(): "light" | "dark" {
   try {
@@ -95,6 +112,20 @@ export default function App() {
   const [feedPosts, setFeedPosts] = useState<FeedPost[]>(loadInitialFeedPosts);
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
   const [tryOnInitialIds, setTryOnInitialIds] = useState<string[]>([]);
+  const visitLoggedRef = useRef(false);
+
+  useEffect(() => {
+    if (visitLoggedRef.current) return;
+    visitLoggedRef.current = true;
+    const visitorId = getOrCreateVisitorId();
+    fetch("/api/analytics/visit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ visitorId }),
+    }).catch(() => {
+      // Non-blocking analytics ping
+    });
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -167,6 +198,22 @@ export default function App() {
       createdAt: new Date().toISOString(),
     };
     setFeedPosts((prev) => [newPost, ...prev]);
+
+    const visitorId = getOrCreateVisitorId();
+    fetch("/api/analytics/post-event", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+      body: JSON.stringify({
+        title: newPost.title,
+        occasion: newPost.occasion,
+        visitorId,
+      }),
+    }).catch(() => {
+      // Non-blocking analytics ping
+    });
   }
 
   function handlePostSavedOutfitToFeed(look: SavedOutfit) {
@@ -279,6 +326,23 @@ export default function App() {
               </button>
             </div>
 
+            {user?.isCreator && (
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveTab(activeTab === "creator" ? "wardrobe" : "creator")
+                }
+                className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  activeTab === "creator"
+                    ? "bg-[#171614] dark:bg-[#F4F1EA] text-[#FAF9F6] dark:text-[#111110]"
+                    : "bg-white dark:bg-[#1B1A18] border border-[#E6E2DA] dark:border-[#2E2B27] hover:border-[#171614] dark:hover:border-[#F4F1EA] text-[#171614] dark:text-[#F4F1EA]"
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                Creator Analytics
+              </button>
+            )}
+
             {activeTab !== "scanner" && (
               <button
                 type="button"
@@ -291,6 +355,15 @@ export default function App() {
             )}
           </div>
         </div>
+
+        {activeTab === "creator" && (
+          <CreatorDashboardView
+            user={user}
+            authToken={authToken}
+            onOpenSignIn={() => setIsAccountOpen(true)}
+            onBackToWardrobe={() => setActiveTab("wardrobe")}
+          />
+        )}
 
         {activeTab === "wardrobe" && (
           <WardrobeView
@@ -363,6 +436,9 @@ export default function App() {
         onSignedOut={() => {
           setUser(null);
           setAuthToken(null);
+          if (activeTab === "creator") {
+            setActiveTab("wardrobe");
+          }
         }}
       />
     </div>
