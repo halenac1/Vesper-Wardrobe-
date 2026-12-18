@@ -1,0 +1,6 @@
+{
+  "name": "Atelier — AI Wardrobe & Virtual Try-On",
+  "description": "AI-powered personal wardrobe organizer that identifies clothes and accessories, categorizes your closet, suggests weather-ready outfits, and lets you try looks on virtually.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
