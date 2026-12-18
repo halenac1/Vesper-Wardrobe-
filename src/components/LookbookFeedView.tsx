@@ -140,6 +140,7 @@ export function LookbookFeedView({
         "Styled from my Vesper wardrobe.",
       authorName: currentUser?.displayName || "You",
       authorHandle: currentUser ? `@${currentUser.username}` : "@mycloset",
+      authorAvatarUrl: currentUser?.avatarUrl || undefined,
       occasion: draftOccasion,
       weatherNote: draftWeather.trim() || undefined,
       itemIds: draftItemIds,
@@ -333,9 +334,18 @@ export function LookbookFeedView({
                     )}
 
                     {/* Author & Engagement Footer */}
-                    <div className="flex items-center justify-between pt-3 border-t border-[#F2EFE9] dark:border-[#2E2B27] text-xs">
-                      <span className="text-[#635E56] dark:text-[#A39D93] truncate">
-                        {post.authorName} · {post.authorHandle}
+                    <div className="flex items-center justify-between pt-3 border-t border-[#F2EFE9] dark:border-[#2E2B27] text-xs gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[#635E56] dark:text-[#A39D93] min-w-0 truncate">
+                        {post.authorAvatarUrl && (
+                          <img
+                            src={post.authorAvatarUrl}
+                            alt={`${post.authorName} avatar`}
+                            className="w-5 h-5 rounded-full object-cover shrink-0 border border-[#E6E2DA] dark:border-[#2E2B27]"
+                          />
+                        )}
+                        <span className="truncate">
+                          {post.authorName} · {post.authorHandle}
+                        </span>
                       </span>
 
                       <div className="flex items-center gap-1 shrink-0">
@@ -387,9 +397,18 @@ export function LookbookFeedView({
 
             <div className="px-5 sm:px-6 py-4 border-b border-[#E6E2DA] dark:border-[#2E2B27] flex items-center justify-between gap-4">
               <div className="min-w-0">
-                <p className="text-xs text-[#635E56] dark:text-[#A39D93] truncate">
-                  {inspectPost.authorName} · {inspectPost.occasion}
-                  {inspectPost.weatherNote ? ` · ${inspectPost.weatherNote}` : ""}
+                <p className="text-xs text-[#635E56] dark:text-[#A39D93] inline-flex items-center gap-1.5 truncate max-w-full">
+                  {inspectPost.authorAvatarUrl && (
+                    <img
+                      src={inspectPost.authorAvatarUrl}
+                      alt={`${inspectPost.authorName} avatar`}
+                      className="w-4 h-4 rounded-full object-cover shrink-0"
+                    />
+                  )}
+                  <span className="truncate">
+                    {inspectPost.authorName} · {inspectPost.occasion}
+                    {inspectPost.weatherNote ? ` · ${inspectPost.weatherNote}` : ""}
+                  </span>
                 </p>
                 <h2 className="font-editorial text-xl sm:text-2xl text-[#171614] dark:text-[#F4F1EA] truncate">
                   {inspectPost.title}

@@ -113,6 +113,7 @@ export interface FeedPost {
   caption: string;
   authorName: string;
   authorHandle: string;
+  authorAvatarUrl?: string;
   occasion: string;
   weatherNote?: string;
   itemIds: string[];
@@ -148,6 +149,7 @@ export interface UserAccount {
   displayName: string;
   email: string;
   phone: string;
+  avatarUrl?: string;
   isCreator?: boolean;
   createdAt: string;
 }

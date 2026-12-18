@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   X,
   Check,
@@ -10,8 +10,60 @@ import {
   Lock,
   Mail,
   Phone,
+  Eye,
+  EyeOff,
+  Camera,
+  Trash2,
 } from "lucide-react";
 import type { UserAccount } from "../types/wardrobe";
+
+const ACCEPTED_AVATAR_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+  "image/gif",
+]);
+
+function resizeImageToAvatarDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!ACCEPTED_AVATAR_TYPES.has(file.type)) {
+      reject(new Error("Please choose a PNG, JPG, WebP, or GIF image."));
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      reject(new Error("Please choose an image smaller than 10 MB."));
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read that image file."));
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      const img = new Image();
+      img.onerror = () => reject(new Error("Could not load that image."));
+      img.onload = () => {
+        const size = 256;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Unable to process image in this browser."));
+          return;
+        }
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        const output = canvas.toDataURL("image/jpeg", 0.85);
+        resolve(output);
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 interface AccountModalProps {
   isOpen: boolean;
@@ -42,6 +94,7 @@ export function AccountModal({
   const [regDisplayName, setRegDisplayName] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPhone, setRegPhone] = useState("");
+  const [regAvatarUrl, setRegAvatarUrl] = useState("");
   const [password, setPassword] = useState("");
 
   // Signed-in profile state
@@ -49,6 +102,7 @@ export function AccountModal({
   const [editDisplayName, setEditDisplayName] = useState("");
   const [editEmail, setEditEmail] = useState("");
   const [editPhone, setEditPhone] = useState("");
+  const [editAvatarUrl, setEditAvatarUrl] = useState("");
 
   // Password change state
   const [currentPassword, setCurrentPassword] = useState("");
@@ -58,6 +112,11 @@ export function AccountModal({
   const [isBusy, setIsBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [showAuthPassword, setShowAuthPassword] = useState(false);
+  const [showChangePasswords, setShowChangePasswords] = useState(false);
+
+  const regAvatarInputRef = useRef<HTMLInputElement | null>(null);
+  const editAvatarInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (user) {
@@ -65,10 +124,33 @@ export function AccountModal({
       setEditDisplayName(user.displayName);
       setEditEmail(user.email);
       setEditPhone(user.phone);
+      setEditAvatarUrl(user.avatarUrl || "");
     }
     setErrorMsg(null);
     setSuccessMsg(null);
   }, [user, isOpen]);
+
+  async function handleAvatarSelected(
+    e: React.ChangeEvent<HTMLInputElement>,
+    target: "register" | "edit"
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setErrorMsg(null);
+    try {
+      const processed = await resizeImageToAvatarDataUrl(file);
+      if (target === "register") {
+        setRegAvatarUrl(processed);
+      } else {
+        setEditAvatarUrl(processed);
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Could not load profile picture."
+      );
+    }
+  }
 
   if (!isOpen) return null;
 
@@ -115,6 +197,7 @@ export function AccountModal({
           displayName: regDisplayName || regUsername,
           email: regEmail,
           phone: regPhone,
+          avatarUrl: regAvatarUrl,
           password,
         }),
       });
@@ -127,6 +210,7 @@ export function AccountModal({
         throw new Error(data.error || "Could not create account.");
       }
       setPassword("");
+      setRegAvatarUrl("");
       onAuthSuccess(data.user, data.token);
       setSuccessMsg(`Welcome to Vesper, @${data.user.username}`);
     } catch (err) {
@@ -156,6 +240,7 @@ export function AccountModal({
           displayName: editDisplayName,
           email: editEmail,
           phone: editPhone,
+          avatarUrl: editAvatarUrl,
         }),
       });
       const data = (await res.json()) as {
@@ -166,7 +251,7 @@ export function AccountModal({
         throw new Error(data.error || "Could not update profile.");
       }
       onProfileUpdated(data.user);
-      setSuccessMsg("Username and linked contact details updated.");
+      setSuccessMsg("Profile, picture, and linked contact details updated.");
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Update failed.");
     } finally {
@@ -352,6 +437,8 @@ export function AccountModal({
                     </label>
                     <input
                       type="text"
+                      name="username"
+                      autoComplete="username"
                       required
                       value={identifier}
                       onChange={(e) => setIdentifier(e.target.value)}
@@ -363,14 +450,30 @@ export function AccountModal({
                     <label className="block text-xs font-medium text-[#635E56] dark:text-[#A39D93] mb-1">
                       Password
                     </label>
-                    <input
-                      type="password"
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Minimum 8 characters"
-                      className="w-full min-h-[44px] px-3.5 py-2 bg-[#FAF9F6] dark:bg-[#111110] border border-[#E6E2DA] dark:border-[#2E2B27] rounded-xl text-sm text-[#171614] dark:text-[#F4F1EA] focus:outline-none focus:border-[#171614] dark:focus:border-[#F4F1EA]"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showAuthPassword ? "text" : "password"}
+                        name="password"
+                        autoComplete="current-password"
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Minimum 8 characters"
+                        className="w-full min-h-[44px] pl-3.5 pr-11 py-2 bg-[#FAF9F6] dark:bg-[#111110] border border-[#E6E2DA] dark:border-[#2E2B27] rounded-xl text-sm text-[#171614] dark:text-[#F4F1EA] focus:outline-none focus:border-[#171614] dark:focus:border-[#F4F1EA]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAuthPassword((v) => !v)}
+                        aria-label={showAuthPassword ? "Hide password" : "Show password"}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#635E56] dark:text-[#A39D93] hover:text-[#171614] dark:hover:text-[#F4F1EA] cursor-pointer"
+                      >
+                        {showAuthPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                   <button
                     type="submit"
@@ -382,6 +485,53 @@ export function AccountModal({
                 </form>
               ) : (
                 <form onSubmit={handleRegister} className="space-y-4">
+                  {/* Optional Profile Picture Picker */}
+                  <div className="flex items-center gap-4 pb-1">
+                    <div className="w-16 h-16 rounded-full bg-[#F2EFE9] dark:bg-[#262421] border border-[#E6E2DA] dark:border-[#2E2B27] overflow-hidden flex items-center justify-center shrink-0">
+                      {regAvatarUrl ? (
+                        <img
+                          src={regAvatarUrl}
+                          alt="Profile preview"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Camera className="w-5 h-5 text-[#7A746B] dark:text-[#A39D93]" />
+                      )}
+                    </div>
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-medium text-[#171614] dark:text-[#F4F1EA]">
+                        Profile Picture <span className="text-[#635E56] dark:text-[#A39D93] font-normal">(optional)</span>
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          ref={regAvatarInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          onChange={(e) => handleAvatarSelected(e, "register")}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => regAvatarInputRef.current?.click()}
+                          className="min-h-[34px] px-3 py-1 bg-[#F2EFE9] dark:bg-[#262421] hover:bg-[#E6E2DA] dark:hover:bg-[#322F2B] text-[#171614] dark:text-[#F4F1EA] text-xs font-medium rounded-lg cursor-pointer"
+                        >
+                          {regAvatarUrl ? "Change Photo" : "Upload Photo"}
+                        </button>
+                        {regAvatarUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setRegAvatarUrl("")}
+                            aria-label="Remove profile picture"
+                            className="min-h-[34px] px-2.5 py-1 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-medium rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-[#635E56] dark:text-[#A39D93] mb-1">
@@ -389,6 +539,8 @@ export function AccountModal({
                       </label>
                       <input
                         type="text"
+                        name="username"
+                        autoComplete="username"
                         required
                         value={regUsername}
                         onChange={(e) => setRegUsername(e.target.value)}
@@ -402,6 +554,8 @@ export function AccountModal({
                       </label>
                       <input
                         type="text"
+                        name="name"
+                        autoComplete="name"
                         value={regDisplayName}
                         onChange={(e) => setRegDisplayName(e.target.value)}
                         placeholder="e.g. Clara Vance"
@@ -413,10 +567,13 @@ export function AccountModal({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-[#635E56] dark:text-[#A39D93] mb-1">
-                        Linked Email (optional)
+                        Email
                       </label>
                       <input
                         type="email"
+                        name="email"
+                        autoComplete="email"
+                        required
                         value={regEmail}
                         onChange={(e) => setRegEmail(e.target.value)}
                         placeholder="you@example.com"
@@ -429,6 +586,8 @@ export function AccountModal({
                       </label>
                       <input
                         type="tel"
+                        name="tel"
+                        autoComplete="tel"
                         value={regPhone}
                         onChange={(e) => setRegPhone(e.target.value)}
                         placeholder="+1 (555) 234-5678"
@@ -441,15 +600,31 @@ export function AccountModal({
                     <label className="block text-xs font-medium text-[#635E56] dark:text-[#A39D93] mb-1">
                       Password
                     </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={8}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="At least 8 characters"
-                      className="w-full min-h-[44px] px-3.5 py-2 bg-[#FAF9F6] dark:bg-[#111110] border border-[#E6E2DA] dark:border-[#2E2B27] rounded-xl text-sm text-[#171614] dark:text-[#F4F1EA]"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showAuthPassword ? "text" : "password"}
+                        name="new-password"
+                        autoComplete="new-password"
+                        required
+                        minLength={8}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="At least 8 characters"
+                        className="w-full min-h-[44px] pl-3.5 pr-11 py-2 bg-[#FAF9F6] dark:bg-[#111110] border border-[#E6E2DA] dark:border-[#2E2B27] rounded-xl text-sm text-[#171614] dark:text-[#F4F1EA]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAuthPassword((v) => !v)}
+                        aria-label={showAuthPassword ? "Hide password" : "Show password"}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#635E56] dark:text-[#A39D93] hover:text-[#171614] dark:hover:text-[#F4F1EA] cursor-pointer"
+                      >
+                        {showAuthPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   <button
@@ -468,7 +643,56 @@ export function AccountModal({
               <form onSubmit={handleSaveProfile} className="space-y-4">
                 <div className="flex items-center gap-2 text-sm font-medium text-[#171614] dark:text-[#F4F1EA]">
                   <User className="w-4 h-4" />
-                  <span>Username & Linked Contact</span>
+                  <span>Profile Picture, Username & Contact</span>
+                </div>
+
+                {/* Signed-in Profile Picture Editor */}
+                <div className="flex items-center gap-4">
+                  <div className="w-16 h-16 rounded-full bg-[#F2EFE9] dark:bg-[#262421] border border-[#E6E2DA] dark:border-[#2E2B27] overflow-hidden flex items-center justify-center shrink-0">
+                    {editAvatarUrl ? (
+                      <img
+                        src={editAvatarUrl}
+                        alt="Your profile picture"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="font-editorial text-xl text-[#635E56] dark:text-[#A39D93] uppercase">
+                        {(editDisplayName || editUsername || "V").slice(0, 1)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-medium text-[#171614] dark:text-[#F4F1EA]">
+                      Profile Picture
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={editAvatarInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        onChange={(e) => handleAvatarSelected(e, "edit")}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => editAvatarInputRef.current?.click()}
+                        className="min-h-[36px] px-3 py-1 bg-[#F2EFE9] dark:bg-[#262421] hover:bg-[#E6E2DA] dark:hover:bg-[#322F2B] text-[#171614] dark:text-[#F4F1EA] text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        {editAvatarUrl ? "Change Photo" : "Upload Photo"}
+                      </button>
+                      {editAvatarUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setEditAvatarUrl("")}
+                          className="min-h-[36px] px-2.5 py-1 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-medium rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -506,9 +730,10 @@ export function AccountModal({
                     </label>
                     <input
                       type="email"
+                      required
                       value={editEmail}
                       onChange={(e) => setEditEmail(e.target.value)}
-                      placeholder="Link an email address"
+                      placeholder="you@example.com"
                       className="w-full min-h-[42px] px-3.5 py-2 bg-[#FAF9F6] dark:bg-[#111110] border border-[#E6E2DA] dark:border-[#2E2B27] rounded-xl text-sm text-[#171614] dark:text-[#F4F1EA]"
                     />
                   </div>
@@ -542,14 +767,35 @@ export function AccountModal({
                 onSubmit={handleChangePassword}
                 className="space-y-4 pt-5 border-t border-[#F2EFE9] dark:border-[#2E2B27]"
               >
-                <div className="flex items-center gap-2 text-sm font-medium text-[#171614] dark:text-[#F4F1EA]">
-                  <Lock className="w-4 h-4" />
-                  <span>Change Password</span>
+                <div className="flex items-center justify-between gap-2 text-sm font-medium text-[#171614] dark:text-[#F4F1EA]">
+                  <div className="flex items-center gap-2">
+                    <Lock className="w-4 h-4" />
+                    <span>Change Password</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowChangePasswords((v) => !v)}
+                    className="text-xs font-medium text-[#635E56] dark:text-[#A39D93] hover:text-[#171614] dark:hover:text-[#F4F1EA] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {showChangePasswords ? (
+                      <>
+                        <EyeOff className="w-3.5 h-3.5" />
+                        Hide
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3.5 h-3.5" />
+                        Show
+                      </>
+                    )}
+                  </button>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <input
-                    type="password"
+                    type={showChangePasswords ? "text" : "password"}
+                    name="current-password"
+                    autoComplete="current-password"
                     required
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
@@ -558,7 +804,9 @@ export function AccountModal({
                     className="w-full min-h-[42px] px-3 py-2 bg-[#FAF9F6] dark:bg-[#111110] border border-[#E6E2DA] dark:border-[#2E2B27] rounded-xl text-sm text-[#171614] dark:text-[#F4F1EA]"
                   />
                   <input
-                    type="password"
+                    type={showChangePasswords ? "text" : "password"}
+                    name="new-password"
+                    autoComplete="new-password"
                     required
                     minLength={8}
                     value={newPassword}
@@ -568,7 +816,9 @@ export function AccountModal({
                     className="w-full min-h-[42px] px-3 py-2 bg-[#FAF9F6] dark:bg-[#111110] border border-[#E6E2DA] dark:border-[#2E2B27] rounded-xl text-sm text-[#171614] dark:text-[#F4F1EA]"
                   />
                   <input
-                    type="password"
+                    type={showChangePasswords ? "text" : "password"}
+                    name="confirm-password"
+                    autoComplete="new-password"
                     required
                     minLength={8}
                     value={confirmPassword}

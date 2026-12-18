@@ -69,6 +69,7 @@ interface StoredUserRecord {
   displayName: string;
   email: string;
   phone: string;
+  avatarUrl?: string;
   salt: string;
   passwordHash: string;
   createdAt: string;
@@ -260,6 +261,7 @@ function toPublicUser(u: StoredUserRecord) {
     displayName: u.displayName,
     email: u.email,
     phone: u.phone,
+    avatarUrl: u.avatarUrl || "",
     isCreator: isCreatorOwner(u),
     createdAt: u.createdAt,
   };
@@ -270,11 +272,20 @@ function isValidUsername(name: string): boolean {
 }
 
 function isValidEmail(email: string): boolean {
-  return email === "" || (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 120);
+  return Boolean(email) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 120;
 }
 
 function isValidPhone(phone: string): boolean {
   return phone === "" || /^[+\d\s().-]{7,24}$/.test(phone);
+}
+
+const AVATAR_DATA_URL_REGEX = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+const MAX_AVATAR_URL_LENGTH = 600_000;
+
+function isValidAvatarUrl(value: string): boolean {
+  if (value === "") return true;
+  if (value.length > MAX_AVATAR_URL_LENGTH) return false;
+  return AVATAR_DATA_URL_REGEX.test(value);
 }
 
 app.post("/api/auth/register", (req: Request, res: Response) => {
@@ -284,12 +295,14 @@ app.post("/api/auth/register", (req: Request, res: Response) => {
     displayName?: string;
     email?: string;
     phone?: string;
+    avatarUrl?: string;
   };
   const username = (body.username || "").trim();
   const password = body.password || "";
   const displayName = (body.displayName || username).trim().slice(0, 48);
   const email = (body.email || "").trim().toLowerCase();
   const phone = (body.phone || "").trim();
+  const avatarUrl = typeof body.avatarUrl === "string" ? body.avatarUrl.trim() : "";
 
   if (!isValidUsername(username)) {
     res.status(400).json({
@@ -301,6 +314,10 @@ app.post("/api/auth/register", (req: Request, res: Response) => {
     res.status(400).json({ error: "Password must be at least 8 characters long." });
     return;
   }
+  if (!email) {
+    res.status(400).json({ error: "Please enter your email address." });
+    return;
+  }
   if (!isValidEmail(email)) {
     res.status(400).json({ error: "Please enter a valid email address." });
     return;
@@ -309,13 +326,17 @@ app.post("/api/auth/register", (req: Request, res: Response) => {
     res.status(400).json({ error: "Please enter a valid phone number." });
     return;
   }
+  if (!isValidAvatarUrl(avatarUrl)) {
+    res.status(400).json({ error: "Profile picture must be a valid PNG, JPG, WebP, or GIF image under 450 KB." });
+    return;
+  }
 
   const users = readUsersStore();
   if (users.some((u) => u.username.toLowerCase() === username.toLowerCase())) {
     res.status(409).json({ error: "That username is already taken." });
     return;
   }
-  if (email && users.some((u) => u.email && u.email.toLowerCase() === email)) {
+  if (users.some((u) => u.email && u.email.toLowerCase() === email)) {
     res.status(409).json({ error: "That email is already linked to an account." });
     return;
   }
@@ -327,6 +348,7 @@ app.post("/api/auth/register", (req: Request, res: Response) => {
     displayName: displayName || username,
     email,
     phone,
+    avatarUrl,
     salt,
     passwordHash,
     createdAt: new Date().toISOString(),
@@ -399,16 +421,25 @@ app.patch("/api/auth/profile", (req: Request, res: Response) => {
     displayName?: string;
     email?: string;
     phone?: string;
+    avatarUrl?: string;
   };
   const nextUsername = (body.username ?? auth.user.username).trim();
   const nextDisplayName = (body.displayName ?? auth.user.displayName).trim().slice(0, 48);
   const nextEmail = (body.email ?? auth.user.email).trim().toLowerCase();
   const nextPhone = (body.phone ?? auth.user.phone).trim();
+  const nextAvatarUrl =
+    body.avatarUrl !== undefined
+      ? (typeof body.avatarUrl === "string" ? body.avatarUrl.trim() : "")
+      : auth.user.avatarUrl || "";
 
   if (!isValidUsername(nextUsername)) {
     res.status(400).json({
       error: "Username must be 3–24 characters using letters, numbers, dots, underscores, or hyphens.",
     });
+    return;
+  }
+  if (!nextEmail) {
+    res.status(400).json({ error: "Email address is required." });
     return;
   }
   if (!isValidEmail(nextEmail)) {
@@ -417,6 +448,10 @@ app.patch("/api/auth/profile", (req: Request, res: Response) => {
   }
   if (!isValidPhone(nextPhone)) {
     res.status(400).json({ error: "Please enter a valid phone number." });
+    return;
+  }
+  if (!isValidAvatarUrl(nextAvatarUrl)) {
+    res.status(400).json({ error: "Profile picture must be a valid PNG, JPG, WebP, or GIF image under 450 KB." });
     return;
   }
 
@@ -432,7 +467,6 @@ app.patch("/api/auth/profile", (req: Request, res: Response) => {
     return;
   }
   if (
-    nextEmail &&
     users.some(
       (u) =>
         u.id !== auth.user.id &&
@@ -456,6 +490,7 @@ app.patch("/api/auth/profile", (req: Request, res: Response) => {
     displayName: nextDisplayName || nextUsername,
     email: nextEmail,
     phone: nextPhone,
+    avatarUrl: nextAvatarUrl,
   };
   writeUsersStore(users);
 

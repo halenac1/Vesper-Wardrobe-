@@ -277,15 +277,24 @@ export default function App() {
           <button
             type="button"
             onClick={() => setIsAccountOpen(true)}
-            className="text-xs text-[#635E56] dark:text-[#A39D93] hover:text-[#171614] dark:hover:text-[#F4F1EA] transition-colors cursor-pointer text-left"
+            className="text-xs text-[#635E56] dark:text-[#A39D93] hover:text-[#171614] dark:hover:text-[#F4F1EA] transition-colors cursor-pointer text-left inline-flex items-center gap-2"
           >
             {user ? (
               <>
-                Signed in as{" "}
-                <span className="font-medium text-[#171614] dark:text-[#F4F1EA]">
-                  @{user.username}
+                {user.avatarUrl && (
+                  <img
+                    src={user.avatarUrl}
+                    alt={`${user.username} avatar`}
+                    className="w-5 h-5 rounded-full object-cover shrink-0 border border-[#E6E2DA] dark:border-[#2E2B27]"
+                  />
+                )}
+                <span>
+                  Signed in as{" "}
+                  <span className="font-medium text-[#171614] dark:text-[#F4F1EA]">
+                    @{user.username}
+                  </span>
+                  {user.email ? ` · ${user.email}` : ""}
                 </span>
-                {user.email ? ` · ${user.email}` : ""}
               </>
             ) : (
               "Guest Closet · Sign in to link your email, phone & custom handle"

@@ -78,9 +78,18 @@ export function TopNav({
             <button
               type="button"
               onClick={onOpenAccount}
-              className="min-h-[40px] max-w-[160px] px-4 py-2 bg-[#171614] dark:bg-[#F4F1EA] text-[#FAF9F6] dark:text-[#111110] text-sm font-medium rounded-xl hover:opacity-90 active:scale-[0.98] transition-all whitespace-nowrap truncate shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#171614] dark:focus-visible:ring-[#F4F1EA] focus-visible:ring-offset-2"
+              className={`min-h-[40px] max-w-[180px] ${
+                user?.avatarUrl ? "pl-1.5 pr-4" : "px-4"
+              } py-1.5 bg-[#171614] dark:bg-[#F4F1EA] text-[#FAF9F6] dark:text-[#111110] text-sm font-medium rounded-xl hover:opacity-90 active:scale-[0.98] transition-all inline-flex items-center gap-2 whitespace-nowrap truncate shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#171614] dark:focus-visible:ring-[#F4F1EA] focus-visible:ring-offset-2`}
             >
-              {user ? `@${user.username}` : "Sign In"}
+              {user?.avatarUrl && (
+                <img
+                  src={user.avatarUrl}
+                  alt={`${user.username} avatar`}
+                  className="w-6 h-6 rounded-full object-cover shrink-0 ring-1 ring-white/25 dark:ring-black/15"
+                />
+              )}
+              <span className="truncate">{user ? `@${user.username}` : "Sign In"}</span>
             </button>
           </div>
         </div>
